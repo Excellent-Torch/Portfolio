@@ -22,14 +22,12 @@ const INTERACTIVE_SELECTOR =
   'a,button,[role="button"],[tabindex]:not([tabindex="-1"]),input,select,textarea';
 
 // Minimum spacing between consecutive hover sounds (ms).
-// Lower = snappier but can stutter on fast sweeps across adjacent buttons.
-// 35ms is below human perception of "lag" yet prevents machine-gun bursts.
 const HOVER_MIN_INTERVAL = 35;
 
-// When the cursor moves from one interactive element directly to another,
-// skip the unhover sound if the move happens within this window (ms).
-// This is the main fix for the "static cut" when buttons are side-by-side.
-const UNHOVER_SUPPRESS_WINDOW = 90;
+// When the cursor leaves an interactive element, defer the unhover sound
+// by this window so a quick re-enter (or move to the next interactive
+// element) can cancel it, avoiding the hover/unhover "static cut".
+const UNHOVER_DEFER_WINDOW = 90;
 
 /* ------------------------------------------------------------------ */
 /*  Provider — wraps app, adds global document-level listeners         */
@@ -37,13 +35,11 @@ const UNHOVER_SUPPRESS_WINDOW = 90;
 export const SfxProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const enabledRef = useRef(true);
 
-  // Single timestamp of the last hover sound played (for throttling).
+  // Timestamp of the last hover sound played (for throttling).
   const lastHoverAt = useRef(0);
-  // The element the cursor is currently "on" (for hover/leave pairing).
+  // The interactive element the cursor is currently "inside".
   const currentElRef = useRef<Element | null>(null);
-  // Timestamp of the last leave; used to suppress leave if a hover follows quickly.
-  const lastLeaveAt = useRef(0);
-  // Pending leave timer — lets us cancel an unhover if a hover arrives in time.
+  // Pending leave timer handle.
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const play = useCallback((name: SfxName) => {
@@ -83,19 +79,20 @@ export const SfxProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const target = resolveInteractive(e.target as Element | null);
       if (!target) return;
 
-      // Same element — nothing to do.
-      if (currentElRef.current === target) return;
-
-      // If a leave was pending for the previous element, cancel it: the user
-      // moved directly from one interactive element to another. This is what
-      // eliminates the overlapping hover+unhover "static cut".
+      // ★ Always cancel a pending leave first — the mouse may be moving between
+      //    children of the same interactive element (e.g. <button><span>…</span></button>).
+      //    Previously the timer was only cancelled when target !== currentElRef, which let
+      //    intra-element child traversal (mouseout → timer start → mouseover → early return
+      //    without cancellation) fire the timer → unhover → next mouseover re-triggers hover → loop.
       if (leaveTimer.current) {
         clearTimeout(leaveTimer.current);
         leaveTimer.current = null;
       }
 
-      // Throttle: prevent machine-gun hover sounds on rapid sweeps, but keep
-      // it tight enough that it never feels laggy.
+      // Same interactive element — nothing more to do once the timer is cleared.
+      if (currentElRef.current === target) return;
+
+      // Throttle: prevent machine-gun hover sounds on rapid sweeps.
       const now = performance.now();
       if (now - lastHoverAt.current < HOVER_MIN_INTERVAL) {
         // Still update the current element so leave logic stays correct.
@@ -114,29 +111,28 @@ export const SfxProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const target = resolveInteractive(e.target as Element | null);
       if (!target) return;
 
-      // If we're moving to another interactive element, onEnter will handle it
-      // (and cancel any pending leave). So defer the unhover slightly.
-      // If we're moving to nothing/non-interactive, fire unhover after a short
-      // delay so it can be cancelled by an immediate re-enter.
+      // ★ If the relatedTarget is also inside the same interactive element, the
+      //    mouse is just moving between children — no actual leave happened, so
+      //    don't start the leave timer at all.
+      const related = resolveInteractive(e.relatedTarget as Element | null);
+      if (related === target) return;
+
+      // Clear any previous leave timer (safety).
       if (leaveTimer.current) {
         clearTimeout(leaveTimer.current);
         leaveTimer.current = null;
       }
 
-      lastLeaveAt.current = performance.now();
+      // Defer the unhover so onEnter can cancel it if the user is moving
+      // directly to another interactive element.
       leaveTimer.current = setTimeout(() => {
         leaveTimer.current = null;
         // Only fire if we actually left an interactive element to non-interactive space.
         if (currentElRef.current === target) {
           currentElRef.current = null;
         }
-        // Skip if a hover happened within the suppress window (handled by onEnter cancel).
-        if (performance.now() - lastLeaveAt.current < UNHOVER_SUPPRESS_WINDOW - 5) {
-          // Hover already cancelled us; do nothing.
-          return;
-        }
         playUnhover();
-      }, UNHOVER_SUPPRESS_WINDOW);
+      }, UNHOVER_DEFER_WINDOW);
     };
 
     /* ── Click (select) ── */

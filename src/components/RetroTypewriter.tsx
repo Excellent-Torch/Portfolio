@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { playTypeTick, playTypeReturn } from '../sfx/sounds';
 import '../css/RetroTypewriter.css';
 
 interface RetroTypewriterProps {
@@ -46,19 +45,13 @@ const RetroTypewriter: React.FC<RetroTypewriterProps> = ({
       if (i >= text.length) {
         if (!doneRef.current) {
           doneRef.current = true;
-          playTypeReturn();
           onCompleteRef.current?.();
         }
         return;
       }
-      const ch = text[i];
       idxRef.current = i + 1;
       setShown(text.slice(0, idxRef.current));
 
-      // Skip sound for whitespace (feels more natural) — but still advance.
-      if (ch.trim().length > 0) {
-        playTypeTick();
-      }
       // Slight humanized jitter so it doesn't sound like a metronome.
       const jitter = (Math.random() - 0.5) * 12;
       window.setTimeout(tick, speed + jitter);
