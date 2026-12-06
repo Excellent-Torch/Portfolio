@@ -75,7 +75,7 @@ const Contact: React.FC = () => {
         >
           Feel free to send me a message here:
           <span> </span>
-          <a href="mailto:contact@excellenttorch.com" style={{ wordBreak: 'break-all', fontSize: isMobile ? '1rem' : undefined }}>contact@excellenttorch.com</a>
+          <a href="mailto:donxtorch@gmail.com" style={{ wordBreak: 'break-all', fontSize: isMobile ? '1rem' : undefined }}>donxtorch@gmail.com</a>
           <br />
           Or Any Social Media Thing Over Here &#128512;<span className="blink-fast">👇</span>
           <br />
